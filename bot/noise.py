@@ -13,10 +13,12 @@ Rules (checked once an hour: 10:30, 11:30, ..., 15:30 ET):
   * price < lower           -> short (hold SQQQ, 3x inverse QQQ)
   * long and price < max(upper, VWAP)   -> flat
   * short and price > min(lower, VWAP)  -> flat
-  * 15:58 ET                -> flat, whatever happened
+  * between checkpoints: if the trade is down STOP_LOSS (2%, in fund terms,
+    i.e. ~0.7% in QQQ) from entry -> flat; the next checkpoint may re-enter
+  * 15:55 ET                -> flat, whatever happened
 
-The backtest (backtest_intraday.py) and live trader (trade_intraday.py) both
-call `decide`, so they follow the same rules.
+The backtests (backtest_intraday.py, backtest_combined.py) and the service
+(bot/service.py) all call `decide`, so they follow the same rules.
 """
 
 from __future__ import annotations
@@ -28,6 +30,8 @@ LONG_FUND, SHORT_FUND = "TQQQ", "SQQQ"   # 3x and -3x QQQ
 LEVERAGE = 3
 LOOKBACK_DAYS = 14
 CHECK_EVERY = 60                          # minutes
+STOP_LOSS = 0.02                          # per trade, as a loss on the 3x fund
+EXIT_MINUTE = 384                         # flat at the close of minute 384 = 15:55:00 ET
 SESSION_MINUTES = 390
 # minute-of-session indexes (0 = 9:30-9:31 bar) after whose close we decide
 CHECKPOINTS = [t for t in range(SESSION_MINUTES - 1) if (t + 1) % CHECK_EVERY == 0]

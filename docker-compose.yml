@@ -1,0 +1,18 @@
+services:
+  trading-bot:
+    build: .
+    image: trading-bot
+    container_name: trading-bot
+    restart: unless-stopped
+    env_file: .env                # APCA_API_KEY_ID, APCA_API_SECRET_KEY, optional NOTIFY_URL
+    environment:
+      TZ: America/New_York
+    volumes:
+      - trading-logs:/app/logs    # heartbeat, trades.csv
+    stop_grace_period: 2m         # let an in-flight order finish on shutdown
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+volumes:
+  trading-logs:

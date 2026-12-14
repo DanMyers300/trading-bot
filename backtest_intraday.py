@@ -12,21 +12,28 @@ import argparse
 import numpy as np
 import pandas as pd
 
-from bot.noise import CHECKPOINTS, LEVERAGE, LOOKBACK_DAYS, SESSION_MINUTES as N, SIGNAL, band, decide
+from bot.noise import (CHECKPOINTS, EXIT_MINUTE, LEVERAGE, LOOKBACK_DAYS, SESSION_MINUTES as N, SIGNAL,
+                       STOP_LOSS, band, decide)
 from research.intraday import TEST, TRAIN, daily_returns, load
 
 
-def positions(close: pd.DataFrame, vwap: pd.DataFrame, opn: pd.Series, pc: pd.Series) -> np.ndarray:
+def positions(close: pd.DataFrame, vwap: pd.DataFrame, opn: pd.Series, pc: pd.Series,
+              stop: float | None = STOP_LOSS, exit_minute: int = EXIT_MINUTE) -> np.ndarray:
+    """pos[d, t] = position after the close of minute t."""
     c, v, o, p = close.values, vwap.values, opn.values, pc.values
     pos = np.zeros_like(c)
     for d in range(LOOKBACK_DAYS, len(c)):
         hist_c, hist_o = c[d - LOOKBACK_DAYS:d], o[d - LOOKBACK_DAYS:d]
-        x = 0
-        for t in range(CHECKPOINTS[0], N - 1):
+        x, entry = 0, 0.0
+        for t in range(CHECKPOINTS[0], exit_minute):
             if t in CHECKPOINTS:
-                x = decide(x, c[d, t], o[d], p[d], band(hist_c, hist_o, t), v[d, t])
+                nx = decide(x, c[d, t], o[d], p[d], band(hist_c, hist_o, t), v[d, t])
+                if nx != x and nx != 0:
+                    entry = c[d, t]
+                x = nx
+            elif x != 0 and stop is not None and LEVERAGE * x * (c[d, t] / entry - 1) < -stop:
+                x = 0
             pos[d, t] = x
-    pos[:, N - 1] = 0
     return pos
 
 
@@ -43,9 +50,10 @@ def summary(r: pd.Series) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cost-bps", type=float, default=3.0)
+    ap.add_argument("--no-stop", action="store_true")
     args = ap.parse_args()
     close, vwap, opn, pc = load(SIGNAL)
-    r = daily_returns(positions(close, vwap, opn, pc), close, opn, LEVERAGE, args.cost_bps)
+    r = daily_returns(positions(close, vwap, opn, pc, None if args.no_stop else STOP_LOSS), close, opn, LEVERAGE, args.cost_bps)
     hold = close[N - 1] / pc - 1
     rows = {}
     for label, (a, b) in [("2016-2021", TRAIN), ("2022-2026", TEST), ("all", (TRAIN[0], TEST[1]))]:

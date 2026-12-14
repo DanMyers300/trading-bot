@@ -1,0 +1,7 @@
+.env
+.venv
+.git
+data_cache
+logs
+research
+__pycache__

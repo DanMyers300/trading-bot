@@ -1,0 +1,24 @@
+# systemd unit for running without Docker (e.g. in an LXC container or VM).
+# Install: copy the project to /opt/trading, run `uv sync --frozen --no-dev`
+# there as the `trading` user, put the keys in /opt/trading/.env, then:
+#   sudo cp deploy/trading-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now trading-bot
+#   journalctl -u trading-bot -f
+[Unit]
+Description=Alpaca paper trading bot
+Wants=network-online.target time-sync.target
+After=network-online.target time-sync.target
+
+[Service]
+Type=simple
+User=trading
+WorkingDirectory=/opt/trading
+ExecStart=/opt/trading/.venv/bin/python -m bot.service run
+Environment=PYTHONUNBUFFERED=1
+Restart=always
+RestartSec=30
+TimeoutStopSec=120
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

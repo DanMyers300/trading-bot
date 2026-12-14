@@ -1,69 +1,58 @@
-# Trading bot (paper only)
+# Trading bot (Alpaca paper account)
 
-Rules-based ETF strategies, backtested on daily data and traded on an
-[Alpaca](https://alpaca.markets) **paper** account. `trade.py` hard-codes
-`paper=True`, so it can't place real orders.
+A service that trades a small Alpaca **paper** account every market day.
+Every order goes to the paper endpoint (`paper=True` is hard-coded).
 
-## Setup
-1. Create a free Alpaca account, switch to the Paper account, and generate API keys.
-2. `cp .env.example .env` and paste the keys in.
+## The strategy: one daily cycle (`bot/service.py`)
+| time (ET) | step |
+|---|---|
+| open +10s | sell whatever was held overnight |
+| 10:30, 11:30 … 15:30 | **day trade** (`bot/noise.py`): if QQQ has moved further from the open than it usually has by that time of day, follow it with TQQQ (3x) or SQQQ (3x inverse); flat when it fades |
+| every 30s between | **stop-loss**: sell the day trade if it's down 2% |
+| 15:55 | sell the day trade; **hold overnight** (`bot/swing.py`) SSO/QLD (2x SPY/QQQ) if SPY/QQQ closed near the day's low (IBS < 0.2) and hasn't bounced yet |
 
-## Use
-    uv run backtest.py                       # compare all strategies since 2008
-    uv run backtest.py --start 2016-01-01 --cost-bps 20
-    uv run trade.py --dry-run                # what it would trade today
-    uv run trade.py                          # place paper orders (market hours)
+No margin or short selling needed (works under $2,000): "short" is SQQQ,
+leverage comes from 2x/3x funds, all bought with fractional dollar amounts.
+Half days (1pm close): no day trading; the overnight step runs at 12:55.
 
-Run `trade.py` once per trading day around 3:45pm ET. Each run is appended
-to `logs/equity.csv`.
+Backtest 2016-2026 on Alpaca minute data, 3 bps/side (`backtest_combined.py`):
 
-## Strategies (`bot/strategies.py`)
-| name | rule | rebalance |
-|---|---|---|
-| buy_and_hold_spy / _qqq | benchmark: 100% in the index | never |
-| trend_qqq / trend_spy | hold index while above its 200-day average (±2% band), else T-bills (BIL) | daily check |
-| **core_plus_trend (default)** | 50% QQQ always; other 50% in QLD (2x QQQ) while QQQ is above its 200-day average (±2% band), else T-bills | daily check, ~2 switches/yr |
-| core_plus_trend_spy | same with SPY + SSO (2x SPY) | daily check |
-| dual_momentum | hold SPY or QQQ, whichever rose more over 12 months, if that beats T-bills; else bonds (IEF) | monthly |
+| | per year | worst drop | worst day |
+|---|---|---|---|
+| combined, 2016-21 (rules chosen here) | +50% | -19% | -7.6% |
+| combined, 2022-26 (never seen when choosing) | +45% | -23% | -10.8% |
+| hold QQQ, 2016-26 | +18% | -35% | -12.6% |
 
-## Short-term swing strategy (`bot/swing.py`)
-Buys index dips that close near the day's low and sells on the bounce,
-usually within a few days (~50 round trips/yr across both funds).
+Losing years happen (2019: -1%), and 2018/2020 carry a lot of the total.
 
-- IBS = (close − low) / (high − low), from SPY and QQQ.
-- Flat and IBS < 0.2 → buy the 2x fund (SSO for SPY, QLD for QQQ) at the close.
-- Holding and (IBS > 0.8 or close > yesterday's high) → sell at the close.
-- Money is split equally among the funds held.
+## Run it on a server (Docker)
+    cp .env.example .env          # paper keys; optionally NOTIFY_URL=https://ntfy.sh/<topic>
+    docker compose up -d --build
+    docker compose logs -f
+    docker compose exec trading-bot /app/.venv/bin/python -m bot.service status
+    docker compose exec trading-bot cat /app/logs/trades.csv
 
-    uv run backtest_swing.py                 # vs buy & hold, 2008 onward
-    uv run backtest_swing.py --end 2016-12-31 --cost-bps 5
-    uv run trade_swing.py --dry-run          # today's decision
-    uv run trade_swing.py                    # market-on-close paper orders
+Restart-safe: if it's down during a step, it catches up when it starts again
+(sells a forgotten overnight position, runs a missed 15:55 step). Healthcheck
+fails if the heartbeat is older than 5 minutes. **If it's down at 15:55, a
+day trade can be held overnight**; it is sold at the next open.
+Keep the server's clock synced (NTP).
 
-Run `trade_swing.py` every trading day between 3:35 and 3:49pm ET; Alpaca
-stops accepting market-on-close orders at 3:50pm.
+Without Docker: see `deploy/trading-bot.service` (systemd).
 
-**Small accounts (under $5,000):** whole shares of SSO/QLD cost $100+, and
-Alpaca allows fractional shares only in regular day orders. Under $5,000 the
-bot switches to fractional market orders automatically; run it between
-3:52 and 3:57pm ET instead. Expect higher costs per dollar traded: at 10 bps
-a side the backtest drops from ~23%/yr to ~15%/yr, and at 20 bps to ~6%/yr. Each run is logged to
-`logs/swing.csv`.
+## Locally
+    uv run python -m bot.service status            # account + what it would do now
+    uv run python -m bot.service run --dry-run     # full schedule, no orders
 
-## Intraday strategy (`bot/noise.py`): day trading, flat every night
-Follows QQQ when it moves further from the open than it usually does by that
-time of day (after Zarattini, Aziz & Barbon, 2024). Long through TQQQ (3x),
-short through SQQQ (3x inverse), so it needs no margin or short selling and
-works with $100 via fractional shares. Checks at 10:30, 11:30, ... 15:30 ET;
-sells everything at 15:58 ET.
+## Research and backtests
+    uv run python research/fetch_minutes.py SPY QQQ   # Alpaca 1-min bars since 2016
+    uv run backtest_combined.py [--overnight-cost-bps 5]
+    uv run backtest_intraday.py [--no-stop]
+    uv run python -m research.intraday QQQ            # intraday ideas (most lose)
+    uv run python -m research.risk_intraday           # stops, loss limits, sizing
+    uv run python -m research.combo                   # ways to combine
+    uv run backtest_swing.py / backtest.py            # earlier daily strategies
 
-    uv run python research/fetch_minutes.py QQQ   # 1-min bars since 2016 (needs keys)
-    uv run backtest_intraday.py                   # vs holding QQQ
-    uv run backtest_intraday.py --cost-bps 5
-    uv run python research/intraday.py QQQ        # all intraday ideas tested
-    uv run trade_intraday.py --dry-run            # decision at the latest checkpoint
-    uv run trade_intraday.py --loop               # trade all day (start before 10:30 ET)
-
-Backtest, 3 bps/side: +23%/yr 2016-21 (rules chosen here), +27%/yr 2022-26.
-Breaks even at ~10 bps/side; measured TQQQ/SQQQ half-spreads are ~1 bp.
-Worst single day -15%. Works on QQQ, barely on SPY.
+Older standalone traders: `trade.py` (long-term rebalancer), `trade_swing.py`
+(swing only, holds through the day). Don't run them on the same account as
+the service.
