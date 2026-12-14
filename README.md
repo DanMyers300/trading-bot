@@ -41,5 +41,11 @@ usually within a few days (~50 round trips/yr across both funds).
     uv run trade_swing.py                    # market-on-close paper orders
 
 Run `trade_swing.py` every trading day between 3:35 and 3:49pm ET; Alpaca
-stops accepting market-on-close orders at 3:50pm. Each run is logged to
+stops accepting market-on-close orders at 3:50pm.
+
+**Small accounts (under $5,000):** whole shares of SSO/QLD cost $100+, and
+Alpaca allows fractional shares only in regular day orders. Under $5,000 the
+bot switches to fractional market orders automatically; run it between
+3:52 and 3:57pm ET instead. Expect higher costs per dollar traded: at 10 bps
+a side the backtest drops from ~23%/yr to ~15%/yr, and at 20 bps to ~6%/yr. Each run is logged to
 `logs/swing.csv`.
