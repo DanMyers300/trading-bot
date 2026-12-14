@@ -49,3 +49,21 @@ bot switches to fractional market orders automatically; run it between
 3:52 and 3:57pm ET instead. Expect higher costs per dollar traded: at 10 bps
 a side the backtest drops from ~23%/yr to ~15%/yr, and at 20 bps to ~6%/yr. Each run is logged to
 `logs/swing.csv`.
+
+## Intraday strategy (`bot/noise.py`): day trading, flat every night
+Follows QQQ when it moves further from the open than it usually does by that
+time of day (after Zarattini, Aziz & Barbon, 2024). Long through TQQQ (3x),
+short through SQQQ (3x inverse), so it needs no margin or short selling and
+works with $100 via fractional shares. Checks at 10:30, 11:30, ... 15:30 ET;
+sells everything at 15:58 ET.
+
+    uv run python research/fetch_minutes.py QQQ   # 1-min bars since 2016 (needs keys)
+    uv run backtest_intraday.py                   # vs holding QQQ
+    uv run backtest_intraday.py --cost-bps 5
+    uv run python research/intraday.py QQQ        # all intraday ideas tested
+    uv run trade_intraday.py --dry-run            # decision at the latest checkpoint
+    uv run trade_intraday.py --loop               # trade all day (start before 10:30 ET)
+
+Backtest, 3 bps/side: +23%/yr 2016-21 (rules chosen here), +27%/yr 2022-26.
+Breaks even at ~10 bps/side; measured TQQQ/SQQQ half-spreads are ~1 bp.
+Worst single day -15%. Works on QQQ, barely on SPY.
