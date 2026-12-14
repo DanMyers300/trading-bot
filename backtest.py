@@ -16,7 +16,7 @@ import numpy as np
 import pandas as pd
 
 from bot.data import daily_closes
-from bot.strategies import STRATEGIES
+from bot.strategies import REBALANCE_BAND, STRATEGIES
 
 
 def is_rebalance_day(dates: pd.DatetimeIndex, i: int, freq: str, first: int) -> bool:
@@ -51,7 +51,8 @@ def run(name: str, closes: pd.DataFrame, start: str, cost_bps: float) -> pd.Seri
         # 3. decide tomorrow's target from data up to today's close
         if is_rebalance_day(dates, i, freq, first) and i < len(dates) - 1:
             target = fn(px.iloc[: i + 1]).reindex(symbols).fillna(0.0)
-            if (target - held).abs().max() > 0.01:
+            funds_change = set(target[target > 0].index) != set(held[held > 0.001].index)
+            if funds_change or (target - held).abs().max() > REBALANCE_BAND:
                 pending = target
         curve.append(equity)
     return pd.Series(curve, index=dates[first:], name=name)

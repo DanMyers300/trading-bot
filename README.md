@@ -22,4 +22,6 @@ to `logs/equity.csv`.
 |---|---|---|
 | buy_and_hold_spy / _qqq | benchmark: 100% in the index | never |
 | trend_qqq / trend_spy | hold index while above its 200-day average (±2% band), else T-bills (BIL) | daily check |
-| dual_momentum (default) | hold SPY or QQQ, whichever rose more over 12 months, if that beats T-bills; else bonds (IEF) | monthly |
+| **core_plus_trend (default)** | 50% QQQ always; other 50% in QLD (2x QQQ) while QQQ is above its 200-day average (±2% band), else T-bills | daily check, ~2 switches/yr |
+| core_plus_trend_spy | same with SPY + SSO (2x SPY) | daily check |
+| dual_momentum | hold SPY or QQQ, whichever rose more over 12 months, if that beats T-bills; else bonds (IEF) | monthly |

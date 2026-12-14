@@ -29,7 +29,7 @@ from alpaca.trading.requests import MarketOrderRequest
 from dotenv import load_dotenv
 
 from bot.data import daily_closes
-from bot.strategies import STRATEGIES
+from bot.strategies import REBALANCE_BAND, STRATEGIES
 
 ET = ZoneInfo("America/New_York")
 ROOT = Path(__file__).resolve().parent
@@ -64,7 +64,7 @@ def wait_for_fills(client: TradingClient, timeout_s: int = 60) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--strategy", default="dual_momentum", choices=STRATEGIES)
+    ap.add_argument("--strategy", default="core_plus_trend", choices=STRATEGIES)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
 
@@ -89,7 +89,12 @@ def main() -> None:
           f"positions: {', '.join(f'{s} ${v:,.0f}' for s, v in held_value.items()) or 'none'}")
 
     investable = equity * (1 - CASH_BUFFER)
-    wanted = {s: investable * w for s, w in target.items()}
+    wanted = {s: investable * w for s, w in target.items() if w > 0}
+    funds_change = set(wanted) != {s for s, v in held_value.items() if v > MIN_TRADE}
+    max_drift = max((abs(wanted.get(s, 0.0) - held_value.get(s, 0.0)) / equity
+                     for s in set(wanted) | set(held_value)), default=0.0)
+    if not funds_change and max_drift < REBALANCE_BAND:
+        wanted = held_value  # within the band: leave holdings alone
     sells, buys = [], []
     for sym in sorted(set(wanted) | set(held_value)):
         diff = wanted.get(sym, 0.0) - held_value.get(sym, 0.0)

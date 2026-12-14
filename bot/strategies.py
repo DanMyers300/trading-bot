@@ -21,8 +21,11 @@ def buy_and_hold(closes: pd.DataFrame, symbol: str = "SPY") -> pd.Series:
 
 
 def trend_filter(closes: pd.DataFrame, symbol: str = "QQQ", sma_days: int = 200,
-                 band: float = 0.02) -> pd.Series:
+                 band: float = 0.02, hold: str | None = None) -> pd.Series:
     """Hold `symbol` while it trades above its long moving average; else T-bills.
+
+    `hold` lets the signal come from one fund while buying another, e.g. watch
+    QQQ's trend but hold QLD (2x QQQ).
 
     The +/- `band` around the average stops it flip-flopping when price hovers
     near the line (each flip costs spread and, in a taxable account, taxes).
@@ -38,7 +41,20 @@ def trend_filter(closes: pd.DataFrame, symbol: str = "QQQ", sma_days: int = 200,
             invested = True
         elif invested and p < s * (1 - band):
             invested = False
-    return pd.Series({symbol: 1.0} if invested else {CASH_PROXY: 1.0})
+    return pd.Series({hold or symbol: 1.0} if invested else {CASH_PROXY: 1.0})
+
+
+def core_plus_trend(closes: pd.DataFrame, core: str = "QQQ", leveraged: str = "QLD",
+                    core_weight: float = 0.5) -> pd.Series:
+    """Always hold `core_weight` in the index. Put the rest in its 2x leveraged
+    version while the index is above its 200-day average, and in T-bills when not.
+
+    Market exposure is 1.5x in uptrends and 0.5x in downtrends. Leverage adds
+    return in long rallies; the trend filter sidesteps most of the long crashes
+    that wreck a leveraged fund held through them (QLD alone fell 76% in 2008).
+    """
+    sleeve = trend_filter(closes, core, hold=leveraged) * (1 - core_weight)
+    return sleeve.add(pd.Series({core: core_weight}), fill_value=0.0)
 
 
 def dual_momentum(closes: pd.DataFrame, risk_assets: tuple[str, ...] = ("SPY", "QQQ"),
@@ -56,11 +72,17 @@ def dual_momentum(closes: pd.DataFrame, risk_assets: tuple[str, ...] = ("SPY", "
     return pd.Series({safe_asset: 1.0})
 
 
+# Only rebalance when a holding is this far (as a fraction of the account) from
+# its target, or the set of funds changes. Avoids trading on every day's drift.
+REBALANCE_BAND = 0.05
+
 # name -> (function, symbols it needs, how often it rebalances)
 STRATEGIES = {
     "buy_and_hold_spy": (lambda c: buy_and_hold(c, "SPY"), ["SPY"], "never"),
     "buy_and_hold_qqq": (lambda c: buy_and_hold(c, "QQQ"), ["QQQ"], "never"),
     "trend_qqq": (lambda c: trend_filter(c, "QQQ"), ["QQQ", CASH_PROXY], "daily"),
     "trend_spy": (lambda c: trend_filter(c, "SPY"), ["SPY", CASH_PROXY], "daily"),
+    "core_plus_trend": (core_plus_trend, ["QQQ", "QLD", CASH_PROXY], "daily"),
+    "core_plus_trend_spy": (lambda c: core_plus_trend(c, "SPY", "SSO"), ["SPY", "SSO", CASH_PROXY], "daily"),
     "dual_momentum": (dual_momentum, ["SPY", "QQQ", "IEF", CASH_PROXY], "monthly"),
 }
