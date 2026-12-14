@@ -33,11 +33,16 @@ Backtest 2016-2026 on Alpaca minute data, 3 bps/side (`backtest_combined.py`):
 Losing years happen (2019: -1%), and 2018/2020 carry a lot of the total.
 
 ## Run it on a server (Docker)
-    cp .env.example .env          # paper keys; optionally NOTIFY_URL=https://ntfy.sh/<topic>
+    cp .env.example .env          # paper keys; optionally NOTIFY_URL and KUMA_PUSH_URL
     docker compose up -d --build
     docker compose logs -f
     docker compose exec trading-bot /app/.venv/bin/python -m bot.service status
     docker compose exec trading-bot cat /app/logs/trades.csv
+
+Alerts (optional, in `.env`): `NOTIFY_URL` sends an ntfy push for every trade,
+error (urgent if a step fails all retries) and the day's closing equity;
+`KUMA_PUSH_URL` checks in with an Uptime Kuma Push monitor every 60s and
+reports down when a step fails, so Kuma alerts if the bot stops or breaks.
 
 Restart-safe: if it's down during a step, it catches up when it starts again
 (sells a forgotten overnight position, runs a missed 15:55 step). Healthcheck

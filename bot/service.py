@@ -14,8 +14,11 @@ Half days (1pm close): no day trading; the overnight step runs at 12:55.
 
 Restart-safe: every step reads the real account first, and the overnight
 signal is rebuilt from price history, so it keeps no state of its own.
-Writes logs/heartbeat every 30s (for health checks), logs/trades.csv, and
-POSTs a one-line message per trade/error to $NOTIFY_URL if set (e.g. ntfy).
+Writes logs/heartbeat every 30s (for health checks) and logs/trades.csv.
+Optional, via environment:
+  NOTIFY_URL      ntfy topic URL: a phone alert per trade, error and day's end
+  KUMA_PUSH_URL   Uptime Kuma Push monitor URL: checked in every 60s while
+                  healthy; reported down when a step fails all its retries
 Only ever talks to the paper endpoint (paper=True is hard-coded).
 """
 
@@ -29,6 +32,7 @@ import sys
 import threading
 import time as systime
 import traceback
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
@@ -44,6 +48,7 @@ LOGS = Path(os.getenv("LOG_DIR", ROOT / "logs"))
 INTRADAY_FUNDS = (noise.LONG_FUND, noise.SHORT_FUND)
 OVERNIGHT_FUNDS = tuple(swing.PAIRS.values())
 POLL = 30            # seconds between heartbeats / stop checks
+KUMA_EVERY = 60      # seconds between Uptime Kuma check-ins
 SWING_REPLAY_DAYS = 120
 
 
@@ -61,20 +66,35 @@ class Service:
         self.broker = Broker(key, secret, dry_run)
         self.dry_run = dry_run
         self.notify_url = os.getenv("NOTIFY_URL")
+        self.kuma_url = os.getenv("KUMA_PUSH_URL")
+        self._last_kuma = 0.0
         self._history_day: date | None = None
         self.stopping = threading.Event()   # set by SIGTERM; checked between steps
         LOGS.mkdir(parents=True, exist_ok=True)
 
     # ------------------------------------------------------------ plumbing
-    def say(self, msg: str, notify: bool = False) -> None:
+    def say(self, msg: str, notify: bool = False, priority: str = "default", tags: str = "chart_with_upwards_trend") -> None:
         line = f"{now_et():%Y-%m-%d %H:%M:%S} {'[dry-run] ' if self.dry_run else ''}{msg}"
         print(line, flush=True)
         if notify and self.notify_url:
             try:
-                req = urllib.request.Request(self.notify_url, data=line.encode(), method="POST")
+                req = urllib.request.Request(self.notify_url, data=msg.encode(), method="POST", headers={
+                    "Title": f"Trading bot{' (dry run)' if self.dry_run else ''}",
+                    "Priority": priority, "Tags": tags})
                 urllib.request.urlopen(req, timeout=10).close()
             except Exception as e:
                 print(f"(notify failed: {e})", flush=True)
+
+    def kuma(self, status: str = "up", msg: str = "OK", force: bool = False) -> None:
+        """Check in with the Uptime Kuma Push monitor (at most every KUMA_EVERY s)."""
+        if not self.kuma_url or (not force and systime.monotonic() - self._last_kuma < KUMA_EVERY):
+            return
+        self._last_kuma = systime.monotonic()
+        url = self.kuma_url.split("?")[0] + "?" + urllib.parse.urlencode({"status": status, "msg": msg[:200], "ping": ""})
+        try:
+            urllib.request.urlopen(url, timeout=10).close()
+        except Exception as e:
+            print(f"(uptime kuma push failed: {e})", flush=True)
 
     def trade(self, msg: str) -> None:
         """A trade-related message: print, notify, and append to trades.csv."""
@@ -89,6 +109,7 @@ class Service:
 
     def heartbeat(self) -> None:
         (LOGS / "heartbeat").write_text(now_et().isoformat())
+        self.kuma()
 
     def session(self, day: date):
         """(open, close) datetimes in ET, or None if the market is closed that day."""
@@ -186,7 +207,7 @@ class Service:
             self.broker.buy_split(funds, say=self.trade)
         else:
             self.say("overnight: stay in cash")
-        self.say(f"equity ${self.broker.equity():,.2f}", notify=True)
+        self.say(f"end of day: equity ${self.broker.equity():,.2f}", notify=True, priority="low", tags="moneybag")
 
     # ------------------------------------------------------------ scheduling
     def schedule(self, open_: datetime, close: datetime) -> list[tuple[datetime, str, object]]:
@@ -204,8 +225,13 @@ class Service:
                 fn()
                 return
             except Exception as e:
-                self.say(f"ERROR in {name} (attempt {attempt}/5): {e}", notify=True)
+                final = attempt == 5
+                self.say(f"ERROR in {name} (attempt {attempt}/5{', giving up' if final else ''}): {e}",
+                         notify=attempt in (1, 5), priority="high" if final else "default", tags="warning")
                 traceback.print_exc()
+                if final:
+                    self.kuma("down", f"{name} failed: {e}", force=True)
+                    return
                 if self.stopping.wait(10):
                     raise SystemExit(0)
 
@@ -221,7 +247,7 @@ class Service:
                 except Exception as e:
                     self.say(f"ERROR in stop check: {e}")
             if self.stopping.wait(min(POLL, left)):
-                self.say("stopping (signal received)", notify=True)
+                self.say("stopping (signal received)", notify=True, priority="low", tags="stop_sign")
                 raise SystemExit(0)
 
     def catch_up(self, open_: datetime, close: datetime, events) -> list:
@@ -242,7 +268,8 @@ class Service:
 
     def run(self) -> None:
         self.say(f"service started (paper account, {'DRY RUN' if self.dry_run else 'live paper orders'})",
-                 notify=True)
+                 notify=True, priority="low", tags="rocket")
+        self.kuma("up", "started", force=True)
         while True:
             today = now_et().date()
             sess = self.session(today)
