@@ -207,7 +207,7 @@ class Service:
             self.broker.buy_split(funds, say=self.trade)
         else:
             self.say("overnight: stay in cash")
-        self.say(f"end of day: equity ${self.broker.equity():,.2f}", notify=True, priority="low", tags="moneybag")
+        self.say(f"end of day: equity ${self.broker.equity():,.2f}", notify=True, priority="default", tags="moneybag")
 
     # ------------------------------------------------------------ scheduling
     def schedule(self, open_: datetime, close: datetime) -> list[tuple[datetime, str, object]]:
