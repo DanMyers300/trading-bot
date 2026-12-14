@@ -3,6 +3,13 @@
 A service that trades a small Alpaca **paper** account every market day.
 Every order goes to the paper endpoint (`paper=True` is hard-coded).
 
+> **Disclaimer:** This is a personal experiment, not financial advice. It
+> trades a simulated (paper) account. The returns below are backtests on past
+> data, which tend to overstate what a strategy earns live, and they say
+> nothing certain about the future. The strategies use 2x/3x leveraged and
+> inverse ETFs, which can lose money quickly. If you trade real money with
+> this code, you do so at your own risk; it comes with no warranty.
+
 ## The strategy: one daily cycle (`bot/service.py`)
 | time (ET) | step |
 |---|---|
