@@ -97,8 +97,11 @@ class Service:
             print(f"(uptime kuma push failed: {e})", flush=True)
 
     def trade(self, msg: str) -> None:
-        """A trade-related message: print, notify, and append to trades.csv."""
+        """A trade-related message: print, notify, and append to trades.csv
+        (real orders only: dry runs don't touch the trade log)."""
         self.say(msg, notify=True)
+        if self.dry_run:
+            return
         path = LOGS / "trades.csv"
         new = not path.exists()
         with path.open("a", newline="") as f:
@@ -286,6 +289,8 @@ class Service:
             self.wait_until(tomorrow, in_session=False)
 
     def status(self) -> None:
+        # A preview: never alert the phone or check in with Uptime Kuma.
+        self.notify_url = self.kuma_url = None
         now = now_et()
         acct = self.broker.client.get_account()
         print(f"{now:%Y-%m-%d %H:%M:%S} ET  equity ${float(acct.equity):,.2f}  cash ${float(acct.cash):,.2f}")
