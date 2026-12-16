@@ -49,6 +49,7 @@ INTRADAY_FUNDS = (noise.LONG_FUND, noise.SHORT_FUND)
 OVERNIGHT_FUNDS = tuple(swing.PAIRS.values())
 POLL = 30            # seconds between heartbeats / stop checks
 KUMA_EVERY = 60      # seconds between Uptime Kuma check-ins
+CHECKPOINT_GRACE = timedelta(minutes=5)  # after a restart, still run a checkpoint this late
 SWING_REPLAY_DAYS = 120
 
 
@@ -276,7 +277,16 @@ class Service:
         if eod <= now < close - timedelta(minutes=1):
             self.say("catch-up: running the end-of-day step late")
             self.run_step("end of day", self.end_of_day)
-        return [e for e in events if e[0] > now_et()]
+        upcoming = [e for e in events if e[0] > now_et()]
+        # A checkpoint that passed less than CHECKPOINT_GRACE ago (e.g. a restart
+        # at 10:31): run it now instead of waiting an hour for the next one.
+        late = [e for e in events if e[1].startswith("checkpoint")
+                and e[0] <= now < e[0] + CHECKPOINT_GRACE and now < eod]
+        if late:
+            when, name, fn = late[-1]
+            self.say(f"catch-up: {name} was due at {when:%H:%M:%S}; running it now")
+            upcoming.insert(0, (now, f"{name} (late)", fn))
+        return upcoming
 
     def run(self) -> None:
         self.say(f"service started (paper account, {'DRY RUN' if self.dry_run else 'live paper orders'})",
