@@ -40,7 +40,7 @@ from pathlib import Path
 from alpaca.trading.requests import GetCalendarRequest
 from dotenv import load_dotenv
 
-from bot import noise, swing
+from bot import noise, performance, swing
 from bot.alpaca_io import ET, Broker, Market
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -210,7 +210,16 @@ class Service:
             self.broker.buy_split(funds, say=self.trade)
         else:
             self.say("overnight: stay in cash")
-        self.say(f"end of day: equity ${self.broker.equity():,.2f}", notify=True, priority="default", tags="moneybag")
+        equity = self.broker.equity()
+        if self.dry_run:
+            self.say(f"end of day: equity ${equity:,.2f}")
+            return
+        try:  # performance excluding deposits/withdrawals; never let it block the day's end
+            row = performance.record(self.broker.client, now_et().date(), equity)
+            msg = "end of day: " + performance.summary(row, performance.read()[0]["date"])
+        except Exception as e:
+            msg = f"end of day: equity ${equity:,.2f} (performance ledger failed: {e})"
+        self.say(msg, notify=True, priority="default", tags="moneybag")
 
     # ------------------------------------------------------------ scheduling
     def schedule(self, open_: datetime, close: datetime) -> list[tuple[datetime, str, object]]:
@@ -303,6 +312,10 @@ class Service:
                 print(f"  {when:%H:%M:%S} {name}{'  (done)' if when < now else ''}")
         else:
             print("market closed today")
+        ledger = performance.read()
+        if ledger:
+            print("performance (excludes deposits): " + performance.summary(ledger[-1], ledger[0]["date"])
+                  + f"  [as of {ledger[-1]['date']}]")
         if sess and sess[0] < now:
             past = [t for t in noise.CHECKPOINTS if sess[0] + timedelta(minutes=t + 1) <= now]
             if past and sess[1].time() == time(16, 0):

@@ -44,6 +44,12 @@ error (urgent if a step fails all retries) and the day's closing equity;
 `KUMA_PUSH_URL` checks in with an Uptime Kuma Push monitor every 60s and
 reports down when a step fails, so Kuma alerts if the bot stops or breaks.
 
+Performance excluding deposits and withdrawals is kept in
+`logs/performance.csv` (one row per trading day; the 3:55pm alert shows today's
+and the total return). Start or rebuild it from Alpaca's daily history:
+`python -m bot.performance backfill --since YYYY-MM-DD`; print it with
+`python -m bot.performance`.
+
 Restart-safe: if it's down during a step, it catches up when it starts again
 (sells a forgotten overnight position, runs a missed 15:55 step). Healthcheck
 fails if the heartbeat is older than 5 minutes. **If it's down at 15:55, a
